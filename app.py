@@ -4,64 +4,82 @@ import pandas as pd
 import plotly.express as px
 import streamlit.components.v1 as components
 from pathlib import Path
+from theme import apply_theme
 
 st.set_page_config(
     page_title="Citi Bike Analytics Explorer",
     page_icon="🚲",
     layout="wide"
 )
+apply_theme()
 
-# Load our cleaned dataset
-@st.cache_data
+# Load optimized dataset
+@st.cache_data(show_spinner=False, max_entries=1)
 def load_data():
-    df = pd.read_csv(
-    "data/citibike_cleanedfile.zip",
-    dtype={
-        "Start Station Id": "string",
-        "End Station Id": "string"
-    }
-)
-     # Remove any unnamed columns
-    df = df.loc[:, ~df.columns.str.startswith("Unnamed")]
+    data_path = (
+        Path(__file__).resolve().parent
+        / "data"
+        / "citibike_optimized.parquet"
+    )
 
-    return df
+    return pd.read_parquet(data_path)
+
 
 df = load_data()
-df["Started At"] = pd.to_datetime(df["Started At"])
-df["Hour"] = df["Started At"].dt.hour
+
+
+# Dashboard navigation
+with st.sidebar:
+    st.markdown("""
+        <div class="sidebar-brand">
+            <div class="brand-name">citi<span>bike</span></div>
+            <div class="brand-subtitle">MOBILITY RESEARCH</div>
+        </div>
+    """, unsafe_allow_html=True)
+
+    st.divider()
+
+    page = st.radio(
+        "Navigation",
+        [
+            "Overview",
+            "Rider Behavior",
+            "Station Explorer",
+            "Geospatial Analysis",
+            "Statistical Insights",
+            "Business Insights",
+            "Methodology"
+        ],
+        label_visibility="collapsed"
+    )
+
+    st.divider()
+
+    st.markdown("""
+        <div class="sidebar-footer">
+            URBAN MOBILITY ANALYTICS<br>
+            September 2026<br><br>
+            By Chantelle Ufondu
+        </div>
+    """, unsafe_allow_html=True)
+
 
 # Dashboard header
-
-st.title("🚲 Citi Bike Analytics Explorer: September 2026")
-
-
-# Dashboard Navigation
-st.sidebar.title("🚲 Citi Bike Explorer")
-
-page = st.sidebar.radio(
-    "Navigate",
-    [
-        "Overview",
-        "Rider Behavior",
-        "Station Explorer",
-        "Geospatial Analysis",
-        "Statistical Insights",
-        "Business Insights",
-        "Methodology"
-    ]
-)
-
-st.sidebar.divider()
-
-st.sidebar.caption(
-    "NYC Citi Bike Analytics"
-)
+st.markdown("""
+    <div class="dashboard-header">
+        <div class="eyebrow">
+            NEW YORK CITY / SEPTEMBER 2026
+        </div>
+        <h1>Citi Bike Analytics Explorer</h1>
+        <p>
+            Exploring ridership, station demand and
+            the dynamics of urban mobility.
+        </p>
+        <div class="header-accent"></div>
+    </div>
+""", unsafe_allow_html=True)
 
 
-st.write(
-    "Exploring NYC Citi Bike ridership, station demand, "
-    "and mobility patterns."
-)
 
 if page == "Overview":
     st.header("Ridership Overview")
@@ -75,66 +93,113 @@ if page == "Overview":
         st.metric("Total Trips", f"{total_trips:,}")
 
     with col2:
-        st.metric("Unique Start Stations", df["Start Station Name"].nunique())
+        st.metric(
+            "Unique Start Stations",
+            f"{df['Start Station Name'].nunique():,}"
+        )
 
     with col3:
-        st.metric("Average Trip Duration", f"{df['Trip Duration (Mins)'].mean():.1f} min")
-
-    # Preview the dataset
-    st.subheader("Dataset Preview")
-    st.dataframe(
-    df.drop(columns=["Hour"], errors="ignore").head(10),
-    width="stretch"
-)
+        st.metric(
+            "Average Trip Duration",
+            f"{df['Trip Duration (Mins)'].mean():.1f} min"
+        )
 
 
-# Ridership patterns throughout the day
+
+# Rider Behavior
 if page == "Rider Behavior":
 
-    st.subheader("When Do New Yorkers Ride?")
+    st.header("The rhythm of New York City")
 
-
-    # Interactive rider type filter
-    rider_filter = st.selectbox(
-        "Select Rider Type",
-        options=["All Riders", "member", "casual"]
+    st.caption(
+        "Exploring how riding patterns vary throughout "
+        "the day and across customer segments."
     )
 
-    # Filter the dataset based on selection
+    rider_filter = st.selectbox(
+        "Rider segment",
+        options=["All Riders", "member", "casual"],
+        format_func=lambda x: {
+            "All Riders": "All riders",
+            "member": "Members",
+            "casual": "Casual riders"
+        }[x]
+    )
+
     if rider_filter == "All Riders":
         filtered_df = df
     else:
         filtered_df = df[
-            df["Member Casual"].str.lower() == rider_filter
+            df["Member Casual"] == rider_filter
         ]
 
-
-    # Calculate hourly trips by rider type
     hourly_comparison = (
-        filtered_df.groupby(["Hour", "Member Casual"])
+        filtered_df.groupby(
+            ["Hour", "Member Casual"],
+            observed=True
+        )
         .size()
         .reset_index(name="Total Trips")
     )
 
-    # Create interactive comparison chart
+    rider_colors = {
+        "member": "#0065B3",
+        "casual": "#65B5E8"
+    }
+
     fig_hourly = px.line(
         hourly_comparison,
         x="Hour",
         y="Total Trips",
         color="Member Casual",
-        markers=True,
-        title="Hourly Ridership by Rider Type",
+        color_discrete_map=rider_colors,
+        category_orders={
+            "Member Casual": ["member", "casual"]
+        },
         labels={
-            "Hour": "Hour of Day",
-            "Total Trips": "Number of Trips",
-            "Member Casual": "Rider Type"
-        }
+            "Hour": "Hour of day",
+            "Total Trips": "Trip departures",
+            "Member Casual": "Rider segment"
+        },
+        template="citibike"
+    )
+
+    fig_hourly.update_traces(
+        line=dict(width=3),
+        hovertemplate="%{y:,} trips<extra></extra>"
+    )
+
+    fig_hourly.for_each_trace(
+        lambda trace: trace.update(
+            name={
+                "member": "Members",
+                "casual": "Casual riders"
+            }.get(trace.name, trace.name)
+        )
     )
 
     fig_hourly.update_layout(
+        height=390,
+        margin=dict(l=10, r=20, t=40, b=40),
         xaxis=dict(
-            tickmode="linear",
-            dtick=1
+            tickmode="array",
+            tickvals=list(range(0, 24, 3)),
+            ticktext=[
+                "12 AM", "3 AM", "6 AM", "9 AM",
+                "12 PM", "3 PM", "6 PM", "9 PM"
+            ],
+            range=[0, 23],
+            showgrid=False
+        ),
+        yaxis=dict(
+            tickformat=",",
+            rangemode="tozero"
+        ),
+        legend=dict(
+            orientation="h",
+            y=1.10,
+            x=0,
+            title_text=""
         ),
         hovermode="x unified"
     )
@@ -142,41 +207,91 @@ if page == "Rider Behavior":
     st.plotly_chart(
         fig_hourly,
         width="stretch",
+        theme=None,
         key="hourly_rider_comparison"
     )
 
-#Rider Behavior: Members vs. Casual Riders
+    st.divider()
 
-if page == "Rider Behavior":
-    st.header("Rider Behavior Analysis")
-    st.subheader("Who Uses Citi Bike?")
+    # Rider segmentation
+    st.header("Two distinct riding profiles")
 
-    # Count trips by rider type
+    st.caption(
+        "Comparing the composition and average trip "
+        "duration of members and casual riders."
+    )
+
     rider_counts = (
         df["Member Casual"]
         .value_counts()
         .reset_index()
     )
 
-    rider_counts.columns = ["Rider Type", "Total Trips"]
+    rider_counts.columns = [
+        "Rider Type", "Total Trips"
+    ]
 
-    # Create interactive donut chart
+    member_share = (
+        df["Member Casual"].eq("member").mean()
+    )
+
     fig = px.pie(
         rider_counts,
         names="Rider Type",
         values="Total Trips",
-        hole=0.55,
-        title="Ridership Breakdown: Members vs. Casual Riders"
+        hole=0.72,
+        color="Rider Type",
+        color_discrete_map=rider_colors,
+        template="citibike"
     )
 
     fig.update_traces(
-        textposition="outside",
-        textinfo="label+percent"
+        textinfo="none",
+        marker=dict(
+            line=dict(color="#FFFFFF", width=3)
+        ),
+        hovertemplate=(
+            "%{label}<br>"
+            "%{value:,} trips<br>"
+            "%{percent}"
+            "<extra></extra>"
+        )
     )
 
-    # Average trip duration by rider type
+    fig.update_layout(
+        height=330,
+        margin=dict(l=15, r=15, t=15, b=40),
+        legend=dict(
+            orientation="h",
+            x=0.5,
+            xanchor="center",
+            y=-0.05,
+            title_text=""
+        ),
+        annotations=[
+            dict(
+                text=f"<b>{member_share:.1%}</b>",
+                x=0.5,
+                y=0.54,
+                font=dict(size=30, color="#003B70"),
+                showarrow=False
+            ),
+            dict(
+                text="Member trips",
+                x=0.5,
+                y=0.40,
+                font=dict(size=12, color="#64748B"),
+                showarrow=False
+            )
+        ]
+    )
+
+    # Average trip duration
     duration_by_rider = (
-        df.groupby("Member Casual")["Trip Duration (Mins)"]
+        df.groupby(
+            "Member Casual",
+            observed=True
+        )["Trip Duration (Mins)"]
         .mean()
         .reset_index()
     )
@@ -186,34 +301,87 @@ if page == "Rider Behavior":
         x="Member Casual",
         y="Trip Duration (Mins)",
         color="Member Casual",
+        color_discrete_map=rider_colors,
+        category_orders={
+            "Member Casual": ["member", "casual"]
+        },
         text_auto=".1f",
-        title="Average Trip Duration by Rider Type",
         labels={
-            "Member Casual": "Rider Type",
-            "Trip Duration (Mins)": "Average Duration (Minutes)"
-        }
+            "Member Casual": "",
+            "Trip Duration (Mins)": "Minutes"
+        },
+        template="citibike"
     )
 
-    fig_duration.update_layout(showlegend=False)
+    fig_duration.update_traces(
+        textposition="outside",
+        texttemplate="%{y:.1f} min",
+        textfont=dict(size=14, color="#003B70"),
+        cliponaxis=False,
+        marker_line_width=0,
+        hovertemplate=(
+            "%{x}<br>"
+            "Average duration: %{y:.2f} min"
+            "<extra></extra>"
+        )
+    )
 
-    # Display both charts side by side
-    col1, col2 = st.columns(2)
+    fig_duration.update_layout(
+        height=330,
+        showlegend=False,
+        bargap=0.55,
+        margin=dict(l=15, r=15, t=15, b=40),
+        xaxis=dict(
+            tickmode="array",
+            tickvals=["member", "casual"],
+            ticktext=["Members", "Casual riders"]
+        ),
+        yaxis=dict(
+            range=[
+                0,
+                duration_by_rider[
+                    "Trip Duration (Mins)"
+                ].max() * 1.25
+            ],
+            gridcolor="#EDF2F7"
+        )
+    )
+
+    col1, col2 = st.columns(2, gap="large")
 
     with col1:
-        st.plotly_chart(fig, width="stretch", key="rider_breakdown")
+        st.subheader("Ridership composition")
+
+        st.plotly_chart(
+            fig,
+            width="stretch",
+            theme=None,
+            key="rider_breakdown"
+        )
 
     with col2:
-        st.plotly_chart(fig_duration, width="stretch", key="trip_duration")
+        st.subheader("Average trip duration")
 
- 
- # Station & Network Intelligence
+        st.plotly_chart(
+            fig_duration,
+            width="stretch",
+            theme=None,
+            key="trip_duration"
+        )
+
+
+# Station & Network Intelligence
 if page == "Overview":
-        
-    st.header("Station & Network Intelligence")
 
-    st.subheader("Top 10 Busiest Start Stations")
+    st.divider()
 
-    # Count the number of trips originating at each station
+    st.header("Where demand is concentrated")
+
+    st.caption(
+        "The ten busiest departure stations across "
+        "New York City's Citi Bike network."
+    )
+
     top_stations = (
         df["Start Station Name"]
         .dropna()
@@ -224,85 +392,117 @@ if page == "Overview":
 
     top_stations.columns = ["Station", "Total Starts"]
 
-    # Create interactive horizontal bar chart
     fig_stations = px.bar(
         top_stations,
         x="Total Starts",
         y="Station",
         orientation="h",
         text="Total Starts",
-        title="Top 10 Stations by Trip Starts",
         labels={
-            "Total Starts": "Number of Trip Starts",
-            "Station": "Station Name"
-        }
+            "Total Starts": "Trip departures",
+            "Station": ""
+        },
+        template="citibike"
     )
 
-    # Display busiest station at the top
+    fig_stations.update_traces(
+        marker_color="#0065B3",
+        marker_line_width=0,
+        texttemplate="%{x:,.0f}",
+        textposition="outside",
+        textfont=dict(size=12, color="#003B70"),
+        cliponaxis=False,
+        hovertemplate=(
+            "%{y}<br>"
+            "Departures: %{x:,}"
+            "<extra></extra>"
+        )
+    )
+
     fig_stations.update_layout(
-        yaxis=dict(autorange="reversed"),
-        showlegend=False
+        height=460,
+        bargap=0.35,
+        showlegend=False,
+        margin=dict(l=10, r=65, t=15, b=40),
+        yaxis=dict(
+            autorange="reversed",
+            showgrid=False,
+            title=None
+        ),
+        xaxis=dict(
+            showgrid=True,
+            gridcolor="#EDF2F7",
+            tickformat=",",
+            range=[0, top_stations["Total Starts"].max() * 1.17]
+        )
     )
 
     st.plotly_chart(
         fig_stations,
         width="stretch",
+        theme=None,
         key="top_start_stations"
     )
 
-    # Network-Wide Station Flow Analysis
-    st.subheader("Network-Wide Station Imbalances")
+    st.divider()
 
-    # Count departures and arrivals at each station
+    # Network-Wide Station Flow Analysis
+
+    st.header("How bikes move across the network")
+
+    st.caption(
+        "Comparing recorded arrivals and departures "
+        "to identify directional station imbalances."
+    )
+
     network_starts = df["Start Station Name"].value_counts()
     network_ends = df["End Station Name"].value_counts()
 
-    # Combine counts for all stations
     station_flow = pd.DataFrame({
         "Trip Starts": network_starts,
         "Trip Ends": network_ends
     }).fillna(0)
 
-    # Calculate net trip inflow
-    station_flow["Net Trip Inflow"] = (
-        station_flow["Trip Ends"] - station_flow["Trip Starts"]
+    station_flow["Net Inflow"] = (
+        station_flow["Trip Ends"]
+        - station_flow["Trip Starts"]
     )
 
     station_flow = station_flow.reset_index()
     station_flow.columns = [
-        "Station", "Trip Starts", "Trip Ends", "Net Inflow"
+        "Station",
+        "Trip Starts",
+        "Trip Ends",
+        "Net Inflow"
     ]
-   
-    # Interactive station imbalance filters
+
     col1, col2 = st.columns([2, 1])
 
     with col1:
         flow_view = st.radio(
-            "Select Flow Type",
+            "Station flow",
             ["Net Inflow", "Net Outflow"],
             horizontal=True
         )
 
     with col2:
         top_n = st.selectbox(
-            "Number of Stations",
+            "Stations displayed",
             [5, 10, 15, 20],
             index=0
         )
 
-    # Filter stations based on user selection
     if flow_view == "Net Inflow":
         filtered_stations = station_flow.nlargest(
             top_n, "Net Inflow"
         )
-        chart_color = "#3579b8"
+        chart_color = "#0065B3"
     else:
         filtered_stations = station_flow.nsmallest(
             top_n, "Net Inflow"
         )
-        chart_color = "#d97863"
+        chart_color = "#ED1C24"
 
-    # Create interactive horizontal bar chart
     fig_imbalance = px.bar(
         filtered_stations,
         x="Net Inflow",
@@ -315,30 +515,50 @@ if page == "Overview":
             "Trip Ends": ":,",
             "Net Inflow": ":,"
         },
-        title=f"Top {top_n} Stations by {flow_view}",
         labels={
-            "Net Inflow": "Net Trip Inflow (Ends - Starts)",
-            "Station": "Station Name"
-        }
+            "Net Inflow": "Net trip flow (arrivals − departures)",
+            "Station": ""
+        },
+        template="citibike"
     )
 
     fig_imbalance.update_traces(
         texttemplate="%{x:+,.0f}",
-        textposition="outside"
+        textposition="outside",
+        textfont=dict(size=12, color="#003B70"),
+        cliponaxis=False,
+        marker_line_width=0
     )
 
+    extent = max(
+        filtered_stations["Net Inflow"].abs().max(),
+        1
+    ) * 1.20
+
     fig_imbalance.update_layout(
-        yaxis=dict(autorange="reversed"),
-        height=max(350, top_n * 38 + 120),
-        showlegend=False
+        height=max(300, top_n * 38 + 90),
+        bargap=0.35,
+        showlegend=False,
+        margin=dict(l=10, r=65, t=15, b=40),
+        yaxis=dict(
+            autorange="reversed",
+            showgrid=False,
+            title=None
+        ),
+        xaxis=dict(
+            range=[0, extent] if flow_view == "Net Inflow"
+            else [-extent, 0],
+            tickformat=",",
+            gridcolor="#EDF2F7"
+        )
     )
 
     st.plotly_chart(
         fig_imbalance,
         width="stretch",
+        theme=None,
         key="network_station_imbalance"
     )
-
 
     st.caption(
         "Positive values indicate more recorded trip arrivals "
@@ -346,13 +566,28 @@ if page == "Overview":
         "than arrivals. Net trip flow does not represent actual "
         "bike inventory or account for operator redistribution."
     )
+    # Collapsible dataset preview
+    with st.expander("Explore underlying dataset"):
+        st.dataframe(
+            df.head(10).drop(
+                columns=["Hour", "End Hour"],
+                errors="ignore"
+            ),
+            width="stretch",
+            hide_index=True
+        )
 
 
 
 # Station Explorer
 if page == "Station Explorer":
-    st.header("Station Explorer")
-    st.subheader("Explore Individual Stations")
+
+    st.header("A closer look at the network")
+
+    st.caption(
+        "Explore individual stations to understand rider "
+        "composition, hourly demand and trip flow."
+    )
 
     station_counts = (
         df["Start Station Name"]
@@ -361,195 +596,40 @@ if page == "Station Explorer":
     )
 
     selected_station = st.selectbox(
-        "Search for a Citi Bike Station",
-        options=sorted(station_counts.index.tolist())
+        "Explore a station",
+        options=sorted(
+            station_counts[station_counts > 0].index.tolist()
+        )
     )
 
-    total_starts = int(station_counts[selected_station])
-
-    st.metric(
-        label=f"Total Trip Starts: {selected_station}",
-        value=f"{total_starts:,}"
-    )
-
-
-    # Rider composition at the selected station
-    station_df = df[
-        df["Start Station Name"] == selected_station
+    # Filter once and reuse throughout the page
+    station_starts = df.loc[
+        df["Start Station Name"] == selected_station,
+        ["Member Casual", "Hour", "Started At"]
     ]
 
-    station_riders = (
-        station_df["Member Casual"]
-        .value_counts()
-        .reset_index()
-    )
+    station_ends = df.loc[
+        df["End Station Name"] == selected_station,
+        ["End Hour", "Ended At"]
+    ]
 
-    station_riders.columns = ["Rider Type", "Total Trips"]
-
-    fig_station_riders = px.pie(
-        station_riders,
-        names="Rider Type",
-        values="Total Trips",
-        hole=0.5,
-        title=f"Rider Composition at {selected_station}"
-    )
-
-    fig_station_riders.update_traces(
-        textinfo="label+percent",
-        textposition="outside"
-    )
-
-    st.plotly_chart(
-        fig_station_riders,
-        width="stretch",
-        key="station_rider_composition"
-    )
-
-
-    # Hourly demand at the selected station
-    station_hourly = (
-        station_df.groupby("Hour")
-        .size()
-        .reset_index(name="Total Trips")
-    )
-
-    fig_station_hourly = px.bar(
-        station_hourly,
-        x="Hour",
-        y="Total Trips",
-        title=f"Hourly Trip Starts at {selected_station}",
-        labels={
-            "Hour": "Hour of Day",
-            "Total Trips": "Number of Trip Starts"
-        }
-    )
-
-    fig_station_hourly.update_layout(
-        xaxis=dict(
-            tickmode="linear",
-            dtick=1,
-            range=[-0.5, 23.5]
-        ),
-        showlegend=False
-    )
-
-    st.plotly_chart(
-        fig_station_hourly,
-        width="stretch",
-        key="station_hourly_demand"
-    )
-
-# Hourly Trip Starts vs. Ends
-
-    st.subheader("Hourly Trip Starts vs. Ends")
-
-    station_starts = df[df["Start Station Name"] == selected_station]
-    station_ends = df[df["End Station Name"] == selected_station]
-
-    hourly_starts = station_starts.groupby("Hour").size()
-
-    hourly_ends = (
-        station_ends
-        .assign(End_Hour=pd.to_datetime(station_ends["Ended At"]).dt.hour)
-        .groupby("End_Hour")
-        .size()
-    )
-
-    hourly_flow = pd.DataFrame({
-        "Hour": range(24)
-    })
-
-    hourly_flow["Trip Starts"] = hourly_flow["Hour"].map(hourly_starts).fillna(0)
-    hourly_flow["Trip Ends"] = hourly_flow["Hour"].map(hourly_ends).fillna(0)
-
-    fig_flow = px.line(
-        hourly_flow,
-        x="Hour",
-        y=["Trip Starts", "Trip Ends"],
-        markers=True,
-        title=f"Hourly Trip Starts vs. Ends at {selected_station}",
-        labels={"value": "Number of Trips", "variable": "Trip Type"}
-    )
-
-    fig_flow.update_layout(
-        xaxis=dict(dtick=1),
-        hovermode="x unified"
-    )
-
-    st.plotly_chart(fig_flow, width="stretch")
-
-
-    # Daily Net Trip Flow
-    st.subheader("Daily Net Trip Flow")
-
-    daily_starts = (
-        station_starts.assign(
-            Date=station_starts["Started At"].dt.date
-        )
-        .groupby("Date")
-        .size()
-    )
-
-    daily_ends = (
-        station_ends.assign(
-            Date=pd.to_datetime(station_ends["Ended At"]).dt.date
-        )
-        .groupby("Date")
-        .size()
-    )
-
-    daily_flow = pd.DataFrame({
-        "Trip Starts": daily_starts,
-        "Trip Ends": daily_ends
-    }).fillna(0)
-
-    daily_flow["Net Inflow"] = (
-        daily_flow["Trip Ends"] - daily_flow["Trip Starts"]
-    )
-
-    daily_flow = daily_flow.reset_index()
-
-    fig_daily_flow = px.bar(
-        daily_flow,
-        x="Date",
-        y="Net Inflow",
-        color="Net Inflow",
-        color_continuous_scale="RdYlGn",
-        color_continuous_midpoint=0,
-        title=f"Daily Net Trip Flow at {selected_station}",
-        labels={
-            "Date": "Date",
-            "Net Inflow": "Net Trip Inflow"
-        }
-    )
-
-    fig_daily_flow.update_layout(
-        coloraxis_showscale=False
-    )
-
-    st.plotly_chart(
-        fig_daily_flow,
-        width="stretch",
-        key="station_daily_flow"
-    )
-
-    # Compare trip starts and ends at the selected station
-    total_ends = int(
-        (df["End Station Name"] == selected_station).sum()
-    )
-
+    total_starts = len(station_starts)
+    total_ends = len(station_ends)
     net_flow = total_ends - total_starts
 
+    st.subheader(selected_station)
+
+    # Station performance indicators
     col1, col2, col3 = st.columns(3)
 
     with col1:
-        st.metric("Trip Starts", f"{total_starts:,}")
+        st.metric("Trip departures", f"{total_starts:,}")
 
     with col2:
-        st.metric("Trip Ends", f"{total_ends:,}")
+        st.metric("Trip arrivals", f"{total_ends:,}")
 
     with col3:
-        st.metric("Net Trip Inflow", f"{net_flow:+,}")
+        st.metric("Net trip flow", f"{net_flow:+,}")
 
     if net_flow > 0:
         st.caption(
@@ -568,57 +648,421 @@ if page == "Station Explorer":
             "Recorded trip starts and ends are balanced."
         )
 
+    st.divider()
+
+    # Shared chart settings
+    rider_colors = {
+        "member": "#0065B3",
+        "casual": "#65B5E8"
+    }
+
+    hour_axis = dict(
+        tickmode="array",
+        tickvals=list(range(0, 24, 3)),
+        ticktext=[
+            "12 AM", "3 AM", "6 AM", "9 AM",
+            "12 PM", "3 PM", "6 PM", "9 PM"
+        ],
+        range=[-0.5, 23.5],
+        showgrid=False
+    )
+
+    # Rider composition
+    station_riders = (
+        station_starts["Member Casual"]
+        .value_counts()
+        .reset_index()
+    )
+
+    station_riders.columns = [
+        "Rider Type", "Total Trips"
+    ]
+
+    station_riders = station_riders[
+        station_riders["Total Trips"] > 0
+    ]
+
+    member_share = (
+        station_starts["Member Casual"]
+        .eq("member")
+        .mean()
+    )
+
+    fig_station_riders = px.pie(
+        station_riders,
+        names="Rider Type",
+        values="Total Trips",
+        color="Rider Type",
+        color_discrete_map=rider_colors,
+        hole=0.72,
+        template="citibike"
+    )
+
+    fig_station_riders.update_traces(
+        textinfo="none",
+        marker=dict(
+            line=dict(color="#FFFFFF", width=3)
+        ),
+        hovertemplate=(
+            "%{label}<br>"
+            "%{value:,} trips<br>"
+            "%{percent}"
+            "<extra></extra>"
+        )
+    )
+
+    fig_station_riders.update_layout(
+        height=320,
+        margin=dict(l=15, r=15, t=15, b=40),
+        legend=dict(
+            orientation="h",
+            x=0.5,
+            xanchor="center",
+            y=-0.05
+        ),
+        annotations=[
+            dict(
+                text=f"<b>{member_share:.1%}</b>",
+                x=0.5,
+                y=0.54,
+                font=dict(size=28, color="#003B70"),
+                showarrow=False
+            ),
+            dict(
+                text="Member trips",
+                x=0.5,
+                y=0.40,
+                font=dict(size=12, color="#64748B"),
+                showarrow=False
+            )
+        ]
+    )
+
+    # Calculate hourly counts once
+    hourly_starts = (
+        station_starts.groupby("Hour", observed=True)
+        .size()
+        .reindex(range(24), fill_value=0)
+    )
+
+    hourly_ends = (
+        station_ends.groupby("End Hour", observed=True)
+        .size()
+        .reindex(range(24), fill_value=0)
+    )
+
+    hourly_flow = pd.DataFrame({
+        "Hour": range(24),
+        "Trip Starts": hourly_starts.to_numpy(),
+        "Trip Ends": hourly_ends.to_numpy()
+    })
+
+    # Hourly departure demand
+    fig_station_hourly = px.bar(
+        hourly_flow,
+        x="Hour",
+        y="Trip Starts",
+        labels={
+            "Hour": "Hour of day",
+            "Trip Starts": "Departures"
+        },
+        template="citibike"
+    )
+
+    fig_station_hourly.update_traces(
+        marker_color="#0065B3",
+        marker_line_width=0,
+        hovertemplate=(
+            "Hour: %{x}:00<br>"
+            "Departures: %{y:,}"
+            "<extra></extra>"
+        )
+    )
+
+    fig_station_hourly.update_layout(
+        height=320,
+        bargap=0.25,
+        xaxis=hour_axis,
+        showlegend=False,
+        margin=dict(l=10, r=10, t=15, b=40),
+        yaxis=dict(
+            tickformat=",",
+            rangemode="tozero"
+        )
+    )
+
+    # Display composition and demand side by side
+    col1, col2 = st.columns([1, 2], gap="large")
+
+    with col1:
+        st.subheader("Rider composition")
+
+        st.plotly_chart(
+            fig_station_riders,
+            width="stretch",
+            theme=None,
+            key="station_rider_composition"
+        )
+
+    with col2:
+        st.subheader("Hourly departure demand")
+
+        st.plotly_chart(
+            fig_station_hourly,
+            width="stretch",
+            theme=None,
+            key="station_hourly_demand"
+        )
+
+    st.divider()
+
+    # Hourly trip flow
+    st.header("Arrivals and departures")
+
+    st.caption(
+        "Comparing hourly activity to understand "
+        "the direction of station demand."
+    )
+
+    fig_flow = px.line(
+        hourly_flow,
+        x="Hour",
+        y=["Trip Starts", "Trip Ends"],
+        color_discrete_map={
+            "Trip Starts": "#0065B3",
+            "Trip Ends": "#65B5E8"
+        },
+        labels={
+            "Hour": "Hour of day",
+            "value": "Number of trips",
+            "variable": "Trip direction"
+        },
+        template="citibike"
+    )
+
+    fig_flow.update_traces(
+        line=dict(width=3),
+        hovertemplate="%{y:,} trips<extra></extra>"
+    )
+
+    fig_flow.update_layout(
+        height=370,
+        xaxis=hour_axis,
+        hovermode="x unified",
+        margin=dict(l=10, r=15, t=40, b=40),
+        legend=dict(
+            orientation="h",
+            x=0,
+            y=1.12,
+            title_text=""
+        ),
+        yaxis=dict(
+            tickformat=",",
+            rangemode="tozero"
+        )
+    )
+
+    st.plotly_chart(
+        fig_flow,
+        width="stretch",
+        theme=None,
+        key="station_hourly_flow"
+    )
+
+    st.divider()
+
+    # Daily net trip flow
+    st.header("Daily station imbalance")
+
+    st.caption(
+        "Positive values represent net arrivals; "
+        "negative values represent net departures."
+    )
+
+    daily_starts = (
+        station_starts.groupby(
+            station_starts["Started At"].dt.normalize()
+        )
+        .size()
+        .rename_axis("Date")
+    )
+
+    daily_ends = (
+        station_ends.groupby(
+            station_ends["Ended At"].dt.normalize()
+        )
+        .size()
+        .rename_axis("Date")
+    )
+
+    daily_flow = pd.DataFrame({
+        "Trip Starts": daily_starts,
+        "Trip Ends": daily_ends
+    }).fillna(0)
+
+    daily_flow["Net Inflow"] = (
+        daily_flow["Trip Ends"]
+        - daily_flow["Trip Starts"]
+    )
+
+    daily_flow = daily_flow.reset_index()
+
+    fig_daily_flow = px.bar(
+        daily_flow,
+        x="Date",
+        y="Net Inflow",
+        hover_data={
+            "Trip Starts": ":,.0f",
+            "Trip Ends": ":,.0f",
+            "Net Inflow": "+,.0f"
+        },
+        labels={
+            "Date": "",
+            "Net Inflow": "Net trip flow"
+        },
+        template="citibike"
+    )
+
+    fig_daily_flow.update_traces(
+        marker_color=[
+            "#0065B3" if value >= 0 else "#ED1C24"
+            for value in daily_flow["Net Inflow"]
+        ],
+        marker_line_width=0
+    )
+
+    fig_daily_flow.update_layout(
+        height=350,
+        bargap=0.25,
+        margin=dict(l=10, r=15, t=15, b=40),
+        xaxis=dict(
+            tickformat="%b %d",
+            showgrid=False
+        ),
+        yaxis=dict(
+            zeroline=True,
+            zerolinecolor="#94A3B8",
+            zerolinewidth=1,
+            tickformat=","
+        )
+    )
+
+    st.plotly_chart(
+        fig_daily_flow,
+        width="stretch",
+        theme=None,
+        key="station_daily_flow"
+    )
+
+    st.caption(
+        "Net trip flow does not represent actual bike "
+        "inventory or account for operator redistribution."
+    )
+
+
 
 
 # Interactive Geospatial Analysis
-
 if page == "Geospatial Analysis":
-    st.header("Geospatial Demand Analysis")
 
-    map_options = {
-        "Pickup vs. Drop-off Hotspots": "start_vs_end_heatmap.html",
-        "Station Activity Map": "interactive_station_clusters.html",
-        "Animated Hourly Heatmap": "hourly_animated_heatmap.html"
-    }
+    st.header("Mapping urban mobility")
 
-    selected_map = st.selectbox(
-        "Choose a Map to Explore",
-        options=list(map_options.keys())
+    st.caption(
+        "A spatial perspective on station activity, "
+        "ridership concentration and hourly demand "
+        "across New York City."
     )
 
-    st.subheader(selected_map)
+    map_options = {
+        "Pickup vs. Drop-off Hotspots":
+            "start_vs_end_heatmap.html",
+        "Station Activity Map":
+            "interactive_station_clusters.html",
+        "Animated Hourly Heatmap":
+            "hourly_animated_heatmap.html"
+    }
 
     map_descriptions = {
         "Pickup vs. Drop-off Hotspots":
-            "Explore the geographic concentration of Citi Bike trip starts "
-            "and ends. Use the layer controls to compare pickup and drop-off demand.",
+            "Explore the geographic concentration of trip "
+            "departures and arrivals. Use the map's layer "
+            "controls to compare pickup and drop-off demand.",
 
         "Station Activity Map":
-            "Explore individual Citi Bike stations across New York City. "
-            "Zoom in to reveal station markers and click them to examine trip activity.",
+            "Explore individual stations across the network. "
+            "Zoom in to reveal station markers and select "
+            "a station to examine its recorded activity.",
 
         "Animated Hourly Heatmap":
-            "Explore how geographic ridership demand changes throughout the day."
+            "Explore how geographic ridership demand "
+            "changes throughout the day using the "
+            "interactive animation controls."
     }
 
-    st.write(map_descriptions[selected_map])
+    selected_map = st.radio(
+        "Spatial perspective",
+        options=list(map_options.keys()),
+        horizontal=True
+    )
 
-    map_path = Path("maps") / map_options[selected_map]
+    st.divider()
+
+    st.subheader(selected_map)
+
+    st.caption(map_descriptions[selected_map])
+
+    map_path = (
+        Path(__file__).resolve().parent
+        / "maps"
+        / map_options[selected_map]
+    )
 
     if map_path.exists():
-        map_html = map_path.read_text(encoding="utf-8")
-        components.html(map_html, height=600, scrolling=False)
+
+        map_html = map_path.read_text(
+            encoding="utf-8"
+        )
+
+        components.html(
+            map_html,
+            height=650,
+            scrolling=False
+        )
+
     else:
-        st.error(f"Map file not found: {map_path}")
+        st.error(
+            f"Map file not found: {map_path.name}"
+        )
+
+    st.caption(
+        "Source: Citi Bike trip records | "
+        "September 2026"
+    )
+
 
 
 elif page == "Statistical Insights":
-    st.title("Statistical Insights")
+    st.header("Beyond descriptive analytics")
     st.caption(
         "Hypothesis testing and statistical modeling of "
         "Citi Bike rider behavior and bike utilization."
     )
+    rider_colors = {
+        "Member": "#0065B3",
+        "Casual": "#65B5E8"
+    }
 
+    bike_colors = {
+        "electric bike": "#0065B3",
+        "classic bike": "#8BA4B8"
+    }
+
+    time_colors = {
+        "Morning": "#65B5E8",
+        "Midday": "#0065B3",
+        "Evening": "#003B70",
+        "Night": "#64748B"
+    }
     
     # 1. Trip Duration Analysis
     st.header("1. Trip Duration by Rider Type")
@@ -638,30 +1082,50 @@ elif page == "Statistical Insights":
         duration_summary["Member Casual"].str.title()
     )
 
+
     fig = px.bar(
         duration_summary,
         x="Member Casual",
         y="Trip Duration (Mins)",
         color="Member Casual",
+        color_discrete_map=rider_colors,
+        category_orders={
+            "Member Casual": ["Member", "Casual"]
+        },
         text="Trip Duration (Mins)",
         labels={
-            "Member Casual": "Rider Type",
-            "Trip Duration (Mins)": "Average Trip Duration (Minutes)"
+            "Member Casual": "",
+            "Trip Duration (Mins)": "Average duration (minutes)"
         },
-        title="Average Trip Duration by Rider Type"
+        template="citibike"
     )
 
     fig.update_traces(
         texttemplate="%{text:.2f} min",
-        textposition="outside"
+        textposition="outside",
+        textfont=dict(size=14, color="#003B70"),
+        marker_line_width=0,
+        cliponaxis=False
     )
 
     fig.update_layout(
+        height=340,
         showlegend=False,
-        yaxis_range=[0, 20]
+        bargap=0.60,
+        margin=dict(l=10, r=15, t=20, b=30),
+        yaxis_range=[
+            0,
+            duration_summary["Trip Duration (Mins)"].max() * 1.25
+        ]
     )
 
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(
+        fig,
+        width="stretch",
+        theme=None,
+        key="stats_duration"
+    )
+
 
     col1, col2, col3 = st.columns(3)
 
@@ -697,7 +1161,7 @@ elif page == "Statistical Insights":
     )
 
     # Create time-of-day categories
-    hour = pd.to_datetime(df["Started At"]).dt.hour
+    hour = df["Hour"]
 
     time_period = pd.cut(
         hour,
@@ -730,35 +1194,54 @@ elif page == "Statistical Insights":
         time_chart["Member Casual"].str.title()
     )
 
+
     fig_time = px.bar(
         time_chart,
         x="Member Casual",
         y="Percentage",
         color="Time of Day",
+        color_discrete_map=time_colors,
         barmode="stack",
         text="Percentage",
         category_orders={
+            "Member Casual": ["Member", "Casual"],
             "Time of Day": [
                 "Morning", "Midday", "Evening", "Night"
             ]
         },
         labels={
-            "Member Casual": "Rider Type",
-            "Percentage": "Share of Trips (%)"
+            "Member Casual": "",
+            "Percentage": "Share of trips (%)"
         },
-        title="Trip Start Time Distribution by Rider Type"
+        template="citibike"
     )
 
     fig_time.update_traces(
         texttemplate="%{text:.1f}%",
-        textposition="inside"
+        textposition="inside",
+        marker_line_width=0
     )
 
     fig_time.update_layout(
-        yaxis_range=[0, 100]
+        height=350,
+        bargap=0.55,
+        yaxis_range=[0, 100],
+        margin=dict(l=10, r=15, t=45, b=30),
+        legend=dict(
+            orientation="h",
+            y=1.12,
+            x=0,
+            title_text=""
+        )
     )
 
-    st.plotly_chart(fig_time, use_container_width=True)
+    st.plotly_chart(
+        fig_time,
+        width="stretch",
+        theme=None,
+        key="stats_time"
+    )
+
 
     col1, col2, col3 = st.columns(3)
 
@@ -809,33 +1292,52 @@ elif page == "Statistical Insights":
         bike_chart["Member Casual"].str.title()
     )
 
+
     fig_bike = px.bar(
         bike_chart,
         x="Member Casual",
         y="Percentage",
         color="Bike Type",
+        color_discrete_map=bike_colors,
         barmode="stack",
         text="Percentage",
         category_orders={
+            "Member Casual": ["Member", "Casual"],
             "Bike Type": ["electric bike", "classic bike"]
         },
         labels={
-            "Member Casual": "Rider Type",
-            "Percentage": "Share of Trips (%)"
+            "Member Casual": "",
+            "Percentage": "Share of trips (%)"
         },
-        title="Bike Type Distribution by Rider Category"
+        template="citibike"
     )
 
     fig_bike.update_traces(
         texttemplate="%{text:.1f}%",
-        textposition="inside"
+        textposition="inside",
+        marker_line_width=0
     )
 
     fig_bike.update_layout(
-        yaxis_range=[0, 100]
+        height=350,
+        bargap=0.55,
+        yaxis_range=[0, 100],
+        margin=dict(l=10, r=15, t=45, b=30),
+        legend=dict(
+            orientation="h",
+            y=1.12,
+            x=0,
+            title_text=""
+        )
     )
 
-    st.plotly_chart(fig_bike, use_container_width=True)
+    st.plotly_chart(
+        fig_bike,
+        width="stretch",
+        theme=None,
+        key="stats_bike"
+    )
+
 
     col1, col2, col3 = st.columns(3)
 
@@ -891,42 +1393,59 @@ elif page == "Statistical Insights":
         interaction_data["Rideable Type"].str.title()
     )
 
+
     fig_interaction = px.line(
         interaction_data,
         x="Rideable Type",
         y="Trip Duration (Mins)",
         color="Member Casual",
+        color_discrete_map=rider_colors,
         markers=True,
         category_orders={
             "Rideable Type": [
                 "Classic Bike",
                 "Electric Bike"
-            ]
+            ],
+            "Member Casual": ["Member", "Casual"]
         },
         labels={
-            "Rideable Type": "Bike Type",
-            "Trip Duration (Mins)": "Average Trip Duration (Minutes)",
+            "Rideable Type": "",
+            "Trip Duration (Mins)": "Average duration (minutes)",
             "Member Casual": "Rider Type"
         },
-        title="Interaction Between Rider Type and Bike Type"
+        template="citibike"
     )
 
     fig_interaction.update_traces(
         mode="lines+markers+text",
         texttemplate="%{y:.2f} min",
         textposition="top center",
+        textfont=dict(size=13),
         marker=dict(size=10),
-        line=dict(width=3)
+        line=dict(width=3),
+        cliponaxis=False
     )
 
     fig_interaction.update_layout(
-        yaxis_range=[0, 25]
+        height=380,
+        yaxis_range=[0, 25],
+        margin=dict(l=30, r=30, t=45, b=30),
+        xaxis=dict(showgrid=False),
+        legend=dict(
+            orientation="h",
+            y=1.12,
+            x=0,
+            title_text=""
+        )
     )
 
     st.plotly_chart(
         fig_interaction,
-        use_container_width=True
+        width="stretch",
+        theme=None,
+        key="stats_interaction"
     )
+
 
     col1, col2, col3 = st.columns(3)
 
@@ -966,167 +1485,342 @@ elif page == "Statistical Insights":
 
 
 
+
 elif page == "Business Insights":
-    st.title("Business Insights & Recommendations")
+
+    st.header("From evidence to strategy")
 
     st.caption(
-        "Translating observed ridership patterns and statistical "
-        "findings into opportunities for business decision-making."
+        "Translating 982,319 trip records into opportunities "
+        "for business decision-making."
     )
 
-    st.subheader("Executive Summary")
+    # Strategic priorities
+    col1, col2, col3 = st.columns(3)
 
-    st.write(
-        "Analysis of 982,319 Citi Bike trips reveals differences "
-        "in rider behavior, electric-bike utilization, and "
-        "station-level trip flows. These findings highlight "
-        "opportunities to investigate customer segmentation, "
-        "fleet allocation, and network operations."
-    )
+    with col1:
+        st.markdown("""
+        <div class="strategy-card">
+            <span class="strategy-number">01</span>
+            <h4>Customer strategy</h4>
+            <p>Rider segmentation</p>
+        </div>
+        """, unsafe_allow_html=True)
 
-    
-    st.divider()
+    with col2:
+        st.markdown("""
+        <div class="strategy-card">
+            <span class="strategy-number">02</span>
+            <h4>Fleet planning</h4>
+            <p>Bike utilization</p>
+        </div>
+        """, unsafe_allow_html=True)
 
-    # Recommendation 1: Rider Segmentation
-    st.subheader("1. Investigate Rider Segmentation")
-
-    st.markdown(
-        """
-        **Evidence**
-
-        - Casual trips average **5.37 minutes longer**
-          than member trips.
-        - Electric bikes account for **77.62% of casual
-          trips**, compared with **71.49% of member trips**.
-        - Among casual riders, classic-bike trips average
-          **4.88 minutes longer** than electric-bike trips.
-
-        **Business Opportunity**
-
-        These patterns suggest potential differences in
-        how casual riders and members use Citi Bike.
-        Understanding these differences could help identify
-        opportunities to improve customer experience,
-        membership offerings, and pricing strategies.
-
-        **Recommended Action**
-
-        Conduct additional customer segmentation analysis
-        using trip frequency, duration, location, and bike
-        type. Where possible, supplement trip-level data
-        with customer research to distinguish commuting,
-        recreation, and other transportation needs.
-
-        **Validation Needed**
-
-        Before introducing new pricing or membership
-        offerings, evaluate customer willingness to pay,
-        existing pricing structures, bike availability,
-        and the financial implications of proposed changes.
-        """
-    )
+    with col3:
+        st.markdown("""
+        <div class="strategy-card">
+            <span class="strategy-number">03</span>
+            <h4>Network operations</h4>
+            <p>Station imbalances</p>
+        </div>
+        """, unsafe_allow_html=True)
 
     st.divider()
 
-    # Recommendation 2: Fleet Allocation
-    st.subheader("2. Evaluate Fleet Allocation")
-
+    # 01 — CUSTOMER STRATEGY
     st.markdown(
-        """
-        **Evidence**
-
-        - Electric bikes account for **77.62% of casual
-          trips** and **71.49% of member trips**.
-        - Members have a higher proportion of morning
-          trips (21.3%) than casual riders (12.9%).
-        - Casual riders have relatively higher shares
-          of midday and nighttime trips.
-
-        **Business Opportunity**
-
-        Differences in rider behavior suggest that bike
-        utilization patterns may vary across locations,
-        customer segments, and times of day. Understanding
-        these patterns could support more responsive fleet
-        planning and improve bike availability.
-
-        **Recommended Action**
-
-        Analyze electric- and classic-bike trip starts
-        by station, hour, and rider type to identify
-        potential differences in utilization.
-
-        Prioritize locations where observed usage patterns
-        suggest a need for further investigation into
-        fleet composition and availability.
-
-        **Validation Needed**
-
-        Compare trip activity with real-time bike
-        availability, station capacity, rebalancing
-        records, and unmet demand before recommending
-        changes to fleet allocation.
-        """
+        '<div class="section-eyebrow">'
+        '01 / CUSTOMER STRATEGY</div>',
+        unsafe_allow_html=True
     )
+
+    st.header("Investigate rider segmentation")
+
+    st.caption("Evidence from the analysis")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric("Casual duration gap", "+5.37 min")
+    col2.metric("Casual e-bike share", "77.62%")
+    col3.metric("Member e-bike share", "71.49%")
+
+    st.subheader("Electric-bike utilization")
+
+    for label, value, color in [
+        ("Casual riders", 77.62, "#65B5E8"),
+        ("Members", 71.49, "#0065B3")
+    ]:
+        st.markdown(f"""
+        <div class="comparison-row">
+            <span class="comparison-label">{label}</span>
+            <div class="comparison-track">
+                <div class="comparison-fill"
+                     style="width:{value}%;
+                            background:{color};">
+                </div>
+            </div>
+            <span class="comparison-value">
+                {value:.2f}%
+            </span>
+        </div>
+        """, unsafe_allow_html=True)
+
+    st.caption(
+        "Among casual riders, classic-bike trips also "
+        "average 4.88 minutes longer than electric-bike trips."
+    )
+
+    col1, col2 = st.columns(2, gap="large")
+
+    with col1:
+        st.subheader("Business opportunity")
+
+        st.write(
+            "Improve customer experience, membership "
+            "offerings and pricing strategies by understanding "
+            "differences in rider behavior."
+        )
+
+    with col2:
+        st.subheader("Recommended action")
+
+        st.write(
+            "Conduct further segmentation using trip "
+            "frequency, duration, location and bike type. "
+            "Supplement with customer research to distinguish "
+            "commuting, recreation and other trip purposes."
+        )
+
+    with st.expander("Validation required before implementation"):
+        st.markdown("""
+        Before introducing new pricing or membership offerings,
+        evaluate:
+
+        - Customer willingness to pay
+        - Existing pricing structures
+        - Bike availability
+        - Financial implications of proposed changes
+        """)
 
     st.divider()
 
-    # Recommendation 3: Station Operations
-    st.subheader("3. Investigate Station-Level Trip Imbalances")
-
+    # 02 — FLEET PLANNING
     st.markdown(
-        """
-        **Evidence**
-
-        - Station-level analysis reveals substantial
-          differences between recorded trip starts and ends.
-        - Pier 61 at Chelsea Piers recorded **3,450 trip
-          starts** and **8,524 trip ends**, producing a
-          net trip inflow of **5,074 trips**.
-        - Network-wide analysis identifies other stations
-          with substantial recorded trip-flow imbalances.
-
-        **Business Opportunity**
-
-        Persistent differences between trip starts and
-        ends may indicate locations worth investigating
-        for potential bike redistribution needs.
-
-        Understanding these patterns could support
-        operational planning and station availability.
-
-        **Recommended Action**
-
-        Identify stations with substantial net trip
-        inflows or outflows and examine their hourly
-        and daily patterns.
-
-        Prioritize recurring imbalances for further
-        operational investigation rather than relying
-        solely on aggregate trip totals.
-
-        **Validation Needed**
-
-        Compare observed trip flows with station capacity,
-        bike inventory, rebalancing activity, and real-time
-        availability data.
-
-        Because the dataset contains unequal coverage of
-        starting and ending station IDs, recorded trip
-        imbalances should not be interpreted as confirmed
-        bike inventory changes.
-        """
+        '<div class="section-eyebrow">'
+        '02 / FLEET PLANNING</div>',
+        unsafe_allow_html=True
     )
+
+    st.header("Evaluate fleet allocation")
+
+    st.caption("Evidence from the analysis")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric("Member morning trips", "21.3%")
+    col2.metric("Casual morning trips", "12.9%")
+    col3.metric("E-bike utilization gap", "6.14 pp")
+
+    st.subheader("Morning trip share")
+
+    for label, value, color in [
+        ("Members", 21.3, "#0065B3"),
+        ("Casual riders", 12.9, "#65B5E8")
+    ]:
+        st.markdown(f"""
+        <div class="comparison-row">
+            <span class="comparison-label">{label}</span>
+            <div class="comparison-track">
+                <div class="comparison-fill"
+                     style="width:{value}%;
+                            background:{color};">
+                </div>
+            </div>
+            <span class="comparison-value">
+                {value:.1f}%
+            </span>
+        </div>
+        """, unsafe_allow_html=True)
+
+    st.caption(
+        "Casual riders have relatively higher shares of "
+        "midday and nighttime trips."
+    )
+
+    col1, col2 = st.columns(2, gap="large")
+
+    with col1:
+        st.subheader("Business opportunity")
+
+        st.write(
+            "Support more responsive fleet planning and "
+            "bike availability by understanding utilization "
+            "across locations, rider segments and times of day."
+        )
+
+    with col2:
+        st.subheader("Recommended action")
+
+        st.write(
+            "Analyze electric- and classic-bike departures "
+            "by station, hour and rider type. Prioritize "
+            "locations for further investigation into fleet "
+            "composition and availability."
+        )
+
+    with st.expander("Validation required before implementation"):
+        st.markdown("""
+        Compare observed trip activity with:
+
+        - Real-time bike availability
+        - Station capacity
+        - Rebalancing records
+        - Unmet demand
+
+        Observed utilization does not necessarily establish
+        rider preference or optimal fleet composition.
+        """)
+
+    st.divider()
+
+    # 03 — NETWORK OPERATIONS
+    st.markdown(
+        '<div class="section-eyebrow">'
+        '03 / NETWORK OPERATIONS</div>',
+        unsafe_allow_html=True
+    )
+
+    st.header("Investigate station-level imbalances")
+
+    st.caption("Station spotlight")
+
+    st.subheader("Pier 61 at Chelsea Piers")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric("Trip departures", "3,450")
+    col2.metric("Trip arrivals", "8,524")
+    col3.metric("Net trip inflow", "+5,074")
+
+    st.markdown("""
+    <div class="station-flow-visual">
+        <div class="flow-endpoint">
+            <span>Departures</span>
+            <strong>3,450</strong>
+        </div>
+        <div class="flow-arrow">
+            &#8592;
+        </div>
+        <div class="flow-station">
+            <span>STATION</span>
+            <strong>Pier 61</strong>
+        </div>
+        <div class="flow-arrow">
+            &#8592;
+        </div>
+        <div class="flow-endpoint">
+            <span>Arrivals</span>
+            <strong>8,524</strong>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.caption(
+        "Network-wide analysis identifies other stations "
+        "with substantial recorded trip-flow imbalances."
+    )
+
+    col1, col2 = st.columns(2, gap="large")
+
+    with col1:
+        st.subheader("Business opportunity")
+
+        st.write(
+            "Investigate persistent station imbalances "
+            "to support bike redistribution planning "
+            "and station availability."
+        )
+
+    with col2:
+        st.subheader("Recommended action")
+
+        st.write(
+            "Identify stations with substantial net inflows "
+            "or outflows. Examine hourly and daily patterns "
+            "and prioritize recurring imbalances for further "
+            "operational investigation."
+        )
+
+    with st.expander("Validation required before implementation"):
+        st.markdown("""
+        Compare observed trip flows with:
+
+        - Station capacity
+        - Bike inventory
+        - Rebalancing activity
+        - Real-time availability
+
+        **Data limitation:** The dataset contains unequal
+        coverage of starting and ending station IDs.
+        Recorded trip imbalances should therefore not
+        be interpreted as confirmed bike inventory changes.
+        """)
+
+    st.divider()
+
+    st.caption(
+        "These recommendations represent evidence-informed "
+        "opportunities for further investigation, rather "
+        "than validated operational decisions."
+    )
+
+
 
 
 # Methodology Page
 if page == "Methodology":
 
-    st.title("Data & Methodology")
+    st.header("Behind the analysis")
     st.caption(
         "An overview of the dataset, analytical approach, "
         "statistical techniques, and study limitations."
     )
+
+    st.markdown("""
+    <div class="research-workflow">
+        <div class="workflow-step">
+            <span>01</span>
+            <strong>Collect</strong>
+            <small>Trip-level data</small>
+        </div>
+        <div class="workflow-arrow">&#8594;</div>
+        <div class="workflow-step">
+            <span>02</span>
+            <strong>Prepare</strong>
+            <small>Cleaning & transformation</small>
+        </div>
+        <div class="workflow-arrow">&#8594;</div>
+        <div class="workflow-step">
+            <span>03</span>
+            <strong>Explore</strong>
+            <small>Descriptive & spatial analysis</small>
+        </div>
+        <div class="workflow-arrow">&#8594;</div>
+        <div class="workflow-step">
+            <span>04</span>
+            <strong>Test</strong>
+            <small>Statistical inference</small>
+        </div>
+        <div class="workflow-arrow">&#8594;</div>
+        <div class="workflow-step">
+            <span>05</span>
+            <strong>Translate</strong>
+            <small>Business insights</small>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.divider()
 
     # 1. RESEARCH OBJECTIVE
     st.subheader("01 | Research Objective")
@@ -1278,8 +1972,77 @@ if page == "Methodology":
 
     st.divider()
 
-    # 5. STUDY LIMITATIONS
-    st.subheader("05 | Study Limitations")
+
+    # 5. TECHNICAL IMPLEMENTATION
+    st.subheader("05 | Technical Implementation")
+
+    st.caption(
+        "Optimizing data storage and interactive "
+        "dashboard performance."
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric("Original data memory", "231.57 MB")
+    col2.metric("Optimized data memory", "88.21 MB")
+    col3.metric("Memory reduction", "61.91%")
+
+    st.markdown("""
+    <div class="comparison-row">
+        <span class="comparison-label">Original</span>
+        <div class="comparison-track">
+            <div class="comparison-fill"
+                 style="width:100%;background:#8BA4B8;">
+            </div>
+        </div>
+        <span class="comparison-value">231.57</span>
+    </div>
+
+    <div class="comparison-row">
+        <span class="comparison-label">Optimized</span>
+        <div class="comparison-track">
+            <div class="comparison-fill"
+                 style="width:38.09%;background:#0065B3;">
+            </div>
+        </div>
+        <span class="comparison-value">88.21</span>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.caption(
+        "Measured DataFrame memory usage in MB during "
+        "local data preparation, not total application memory."
+    )
+
+    with st.expander("Data engineering and optimization"):
+        st.markdown("""
+        - Columnar data storage using Apache Parquet
+          with Zstandard compression.
+        - Categorical encoding of repetitive string fields.
+        - Precomputed temporal variables.
+        - Cached dataset loading using Streamlit.
+        - Selective column filtering for station analysis.
+        - Pre-rendered interactive geospatial maps.
+        - Round-trip validation of the optimized dataset.
+        """)
+
+    with st.expander("Technology stack"):
+        st.markdown("""
+        **Data processing:** Python, Pandas, NumPy, PyArrow
+
+        **Statistical analysis:** SciPy, Statsmodels, mpmath
+
+        **Visualization:** Plotly, Folium
+
+        **Application development:** Streamlit, HTML, CSS
+
+        **Version control:** Git, GitHub
+        """)
+
+    st.divider()
+
+    # 6. STUDY LIMITATIONS
+    st.subheader("06 | Study Limitations")
 
     st.write(
         "Findings should be interpreted within the constraints "
