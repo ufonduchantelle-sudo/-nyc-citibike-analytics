@@ -22,3 +22,23 @@ __pycache__/
 .agents/
 # Intermediate data file
 data/citibike_cleanedfile.parquet
+# Original high-resolution photography
+assets/originals/
+# Redesign development backups
+*_backup.py
+*_backup.css
+*_checkpoint.py
+*_checkpoint.css
+app_before_migration.py
+
+# One-time migration utilities
+migrate_pages.py
+reorganize_css.py
+design_review.txt
+
+# Original photography
+assets/originals/
+
+# Python cache
+__pycache__/
+*.pyc

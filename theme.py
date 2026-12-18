@@ -36,28 +36,33 @@ BIKE_COLORS = {
 
 
 def apply_theme():
-    # Load custom CSS
-    css_path = (
-        Path(__file__).resolve().parent
-        / "assets"
-        / "styles.css"
-    )
 
-    st.markdown(
-        f"<style>{css_path.read_text()}</style>",
-        unsafe_allow_html=True
-    )
+    # Load the complete design system
+    assets_dir = Path(__file__).resolve().parent / "assets"
+
+    stylesheets = [
+        "styles.css",
+        "analytics.css",
+        "website.css"
+    ]
+
+    for filename in stylesheets:
+        st.html(assets_dir / filename)
 
     # Global Plotly theme
     pio.templates["citibike"] = go.layout.Template(
         layout=go.Layout(
             font=dict(
-                family="Inter, Arial, sans-serif",
+                family="Public Sans, Arial, sans-serif",
                 size=13,
                 color=TEXT
             ),
             title=dict(
-                font=dict(size=18, color=NAVY),
+                font=dict(
+                    family="Space Grotesk, Arial, sans-serif",
+                    size=18,
+                    color=NAVY
+                ),
                 x=0.02
             ),
             paper_bgcolor=WHITE,
