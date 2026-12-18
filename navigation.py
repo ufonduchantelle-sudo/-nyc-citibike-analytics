@@ -97,7 +97,7 @@ def render_header(pages, current_page):
 
 def render_footer():
 
-    st.markdown("""
+    st.html("""
     <footer class="site-footer">
         <div>
             <div class="footer-title">
@@ -118,7 +118,7 @@ def render_footer():
             View source &#8599;
         </a>
     </footer>
-    """, unsafe_allow_html=True)
+    """)
 
 
 def render_page_navigation(pages, current_page):
